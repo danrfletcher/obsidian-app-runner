@@ -126,6 +126,50 @@ describe("the tab is a webview, not an iframe (G11)", () => {
   });
 });
 
+describe("moving the tab to another window", () => {
+  it("builds a fresh <webview> in the new window, since the moved one gets no input there", async () => {
+    const { view } = setup([project()]);
+    await view.onOpen();
+    await view.setState({ slug: "live-captions" }, RESULT);
+    const before = dom(view).all().find((e) => e.tag === "webview")!;
+    dom(view).migrateWindow();
+    await Promise.resolve();
+    const webviews = dom(view).all().filter((e) => e.tag === "webview");
+    expect(webviews).toHaveLength(1);
+    expect(webviews[0]).not.toBe(before);
+    expect(webviews[0].getAttribute("src")).toBe("http://127.0.0.1:8957");
+    expect(webviews[0].getAttribute("partition")).toBe("persist:app-runner");
+    // made by the new window's document, not the old one
+    expect(dom(view).doc.made).toEqual([webviews[0]]);
+  });
+
+  it("makes the <webview> with the tab's own window document (a pop-out's, not the main window's)", async () => {
+    const { view } = setup([project()]);
+    await view.setState({ slug: "live-captions" }, RESULT);
+    const webview = dom(view).all().find((e) => e.tag === "webview")!;
+    expect(dom(view).doc.made).toEqual([webview]);
+    expect(webview.cls).toBe("app-runner-webview");
+  });
+
+  it("leaves a tab that shows no app alone", async () => {
+    const { view } = setup([project({ urlOverride: "" })]);
+    await view.onOpen();
+    await view.setState({ slug: "live-captions" }, RESULT);
+    const before = dom(view).textContent();
+    dom(view).migrateWindow();
+    await Promise.resolve();
+    expect(dom(view).textContent()).toBe(before);
+    expect(dom(view).all().some((e) => e.tag === "webview")).toBe(false);
+  });
+
+  it("registers the window listener with the view, so unloading the view removes it", async () => {
+    const { view } = setup([project()]);
+    await view.onOpen();
+    const registered = (view as unknown as { registered: Array<() => void> }).registered;
+    expect(registered).toHaveLength(1);
+  });
+});
+
 describe("E18 webview unavailable", () => {
   it("does not render, opens the default browser, says why and closes the tab", async () => {
     const { view, leaf, opened, notices } = setup([project({ urlOverride: "http://localhost:8957/x" })], false);

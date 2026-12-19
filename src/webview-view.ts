@@ -113,6 +113,10 @@ export class AppRunnerView extends ItemView {
 
   async onOpen(): Promise<void> {
     this.listen();
+    // A tab moved to another window (a pop-out, or back) carries its <webview> with it, but the page stays attached to
+    // the window whose document made the element: it is drawn in the new window and gets no mouse or keyboard input.
+    // Like core Web viewer, make a fresh <webview> with the new window's document.
+    this.register(this.contentEl.onWindowMigrated(() => void this.onWindowMigrated()));
     // G12: the header action. The tab menu item is added in `onPaneMenu`.
     if (this.host.popOut) this.addAction(POP_OUT_ICON, POP_OUT_TITLE, () => void this.popOut());
   }
@@ -141,6 +145,11 @@ export class AppRunnerView extends ItemView {
     } finally {
       this.poppingOut = false;
     }
+  }
+
+  /** The tab now lives in another window: redraw the app there, so its page takes input in that window. */
+  async onWindowMigrated(): Promise<void> {
+    if (this.mode === "app") await this.renderPage();
   }
 
   async onClose(): Promise<void> {
@@ -238,9 +247,14 @@ export class AppRunnerView extends ItemView {
       return;
     }
     this.mode = "app";
-    const el = this.contentEl.createEl("webview" as "div", { cls: "app-runner-webview" });
+    // Made by the tab's own document, not with `createEl`: that calls the main window's `document.createElement`, and
+    // a <webview> made by one window's document is attached to that window. In a pop-out window the page would then be
+    // drawn but get no clicks, scrolling or keys. Core Web viewer makes its <webview> the same way.
+    const el = this.contentEl.doc.createElement("webview");
+    el.className = "app-runner-webview";
     el.setAttribute("partition", "persist:app-runner");
     el.setAttribute("src", url);
+    this.contentEl.appendChild(el);
   }
 
   private showMessage(text: string): void {
