@@ -22,7 +22,30 @@ export class FakeNode {
   /** Settings drawn into this element since it was last emptied: what a user would see there now. */
   settings: Setting[] = [];
   private listeners: Record<string, Array<() => void>> = {};
+  /** Listeners for the element moving to another window (Obsidian's `onWindowMigrated`). */
+  private migrated: Array<(win: unknown) => void> = [];
   constructor(public tag: string) {}
+  /** The window document this node belongs to. A fresh document per test node; a test can swap it to model a move. */
+  doc: FakeDocument = new FakeDocument();
+  get className(): string {
+    return this.cls ?? "";
+  }
+  set className(v: string) {
+    this.cls = v;
+  }
+  appendChild(n: FakeNode): FakeNode {
+    this.children.push(n);
+    return n;
+  }
+  onWindowMigrated(listener: (win: unknown) => void): () => void {
+    this.migrated.push(listener);
+    return () => (this.migrated = this.migrated.filter((l) => l !== listener));
+  }
+  /** Test hook: the element was moved into another window, as when its tab is moved to a pop-out window. */
+  migrateWindow(win: unknown = {}): void {
+    this.doc = new FakeDocument();
+    for (const fn of [...this.migrated]) fn(win);
+  }
   createEl(tag: string, o: { text?: string; cls?: string } = {}): FakeNode {
     const n = new FakeNode(tag);
     n.text = o.text ?? "";
@@ -58,6 +81,17 @@ export class FakeNode {
   }
 }
 
+/** A window's document: records the elements it made, so a test can tell which window's document made one. */
+export class FakeDocument {
+  made: FakeNode[] = [];
+  createElement(tag: string): FakeNode {
+    const n = new FakeNode(tag);
+    n.doc = this;
+    this.made.push(n);
+    return n;
+  }
+}
+
 export class WorkspaceLeaf {
   viewState: { type?: string; state?: unknown } | null = null;
   detached = false;
@@ -80,7 +114,12 @@ export class ItemView {
   contentEl = new FakeNode("div");
   /** Header actions added with `addAction`: what a user would see as buttons in the tab header. */
   actions: Array<{ icon: string; title: string; click: () => void }> = [];
+  /** Cleanups handed to `register`, run when the view unloads. */
+  registered: Array<() => void> = [];
   constructor(public leaf: WorkspaceLeaf) {}
+  register(cb: () => void): void {
+    this.registered.push(cb);
+  }
   async setState(_state: unknown, _result: ViewStateResult): Promise<void> {}
   async onOpen(): Promise<void> {}
   async onClose(): Promise<void> {}
